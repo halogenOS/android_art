@@ -380,18 +380,11 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     @NonNull
     private String adjustCompilerFilter(
             @NonNull String targetCompilerFilter, @NonNull DexInfoType dexInfo) {
-        if ((mParams.getFlags() & ArtFlags.FLAG_FORCE_COMPILER_FILTER) == 0) {
-            if (mInjector.isSystemUiPackage(mPkgState.getPackageName())) {
-                String systemUiCompilerFilter = getSystemUiCompilerFilter();
-                if (!systemUiCompilerFilter.isEmpty()) {
-                    targetCompilerFilter = printAdjustCompilerFilterReason(targetCompilerFilter,
-                            systemUiCompilerFilter, "the package is System UI");
-                }
-            } else if (mInjector.isLauncherPackage(mPkgState.getPackageName())) {
-                targetCompilerFilter = printAdjustCompilerFilterReason(
-                        targetCompilerFilter, "speed-profile", "the package is a launcher package");
-            }
+        if (mPkgState.isSystem()) {
+            targetCompilerFilter = "speed";
+        }
 
+        if ((mParams.getFlags() & ArtFlags.FLAG_FORCE_COMPILER_FILTER) == 0) {
             Callback<AdjustCompilerFilterCallback, Void> callback =
                     mInjector.getConfig().getAdjustCompilerFilterCallback();
             if (callback != null) {
@@ -443,6 +436,17 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
                 && DexFile.isProfileGuidedCompilerFilter(targetCompilerFilter)) {
             targetCompilerFilter = printAdjustCompilerFilterReason(
                     targetCompilerFilter, "verify", "the user requests to ignore the profile");
+        }
+
+        // pre-reboot dexopt runs ART code from next OTA update, it doesn't have access to
+        // system_server code
+        if (!ReasonMapping.REASON_PRE_REBOOT_DEXOPT.equals(mParams.getReason())) {
+            String override = mInjector.getPackageManagerLocal()
+                    .maybeOverrideCompilerFilter(targetCompilerFilter, mPkg, mParams);
+
+            if (override != null) {
+                return override;
+            }
         }
 
         return targetCompilerFilter;
